@@ -7,19 +7,27 @@
  * `awaiting_confirmation`/`blocked`, computed by
  * `@modules/flow#attentionCountsByRepo` over the runs/reviews stores'
  * already-loaded global recent lists (see that helper's doc for the
- * resulting "recent items only" limitation). Attention-heavy repos float to
- * the top, mirroring the old app's picker
- * (`packages/spa/src/pages/flow/index.vue`). The "Flow" nav entry
+ * resulting "recent items only" limitation). Sorted by name by default so
+ * the list stays put; "Needs attention" (remembered per browser, see
+ * `@modules/flow#sortRepos`) floats attention-heavy repos to the top like the
+ * old app's picker did. The "Flow" nav entry
  * (`src/core/nav.ts`) already routes here.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useFilter } from 'reka-ui'
-import { Alert, Badge, Button, Heading, Icon, Skeleton, Text } from '@shared/ui/design-system'
+import { Alert, Badge, Button, Heading, Icon, Select, Skeleton, Text } from '@shared/ui/design-system'
 import { resolveErrorMessage } from '@shared/api/resolveErrorMessage'
 import { useReposStore } from '@modules/repos/store'
 import { useReviewsStore } from '@modules/reviews/store'
 import { useRunsStore } from '@modules/runs/store'
-import { attentionCountsByRepo } from '@modules/flow'
+import {
+  REPO_SORT_OPTIONS,
+  attentionCountsByRepo,
+  loadRepoSort,
+  saveRepoSort,
+  sortRepos,
+  type RepoSort,
+} from '@modules/flow'
 
 const reposStore = useReposStore()
 const reviewsStore = useReviewsStore()
@@ -33,14 +41,21 @@ const attentionByRepo = computed(() => attentionCountsByRepo(reviewsStore.review
 const query = ref('')
 const { contains } = useFilter({ sensitivity: 'base' })
 
+const sort = ref<RepoSort>(loadRepoSort())
+watch(sort, saveRepoSort)
+// The Select atom speaks plain strings; only accept values it was given.
+const sortModel = computed({
+  get: () => sort.value,
+  set: (value: string | undefined) => {
+    const option = REPO_SORT_OPTIONS.find((o) => o.value === value)
+    if (option) sort.value = option.value
+  },
+})
+
 const filteredRepos = computed(() => {
   const term = query.value.trim()
   const base = term ? reposStore.repos.filter((repo) => contains(repo.name, term)) : reposStore.repos
-  // Repos that need attention float to the top; stable sort keeps every
-  // other row in its existing (server) order.
-  return [...base].sort(
-    (a, b) => (attentionByRepo.value.get(b.id) ?? 0) - (attentionByRepo.value.get(a.id) ?? 0),
-  )
+  return sortRepos(base, sort.value, attentionByRepo.value)
 })
 </script>
 
@@ -85,17 +100,23 @@ const filteredRepos = computed(() => {
     </div>
 
     <template v-else>
-      <label class="relative flex items-center">
-        <Icon name="search" size="sm" class="pointer-events-none absolute left-2.5 text-text-muted" />
-        <input
-          v-model="query"
-          type="text"
-          class="h-9 w-full rounded-md border border-line-control bg-bg-panel pl-8 pr-3 text-[1rem] text-text md:text-sm outline-none placeholder:text-text-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-          placeholder="Search repositories…"
-          autocomplete="off"
-          aria-label="Search repositories"
-        />
-      </label>
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <label class="relative flex min-w-0 flex-1 items-center">
+          <Icon name="search" size="sm" class="pointer-events-none absolute left-2.5 text-text-muted" />
+          <input
+            v-model="query"
+            type="text"
+            class="h-9 w-full rounded-md border border-line-control bg-bg-panel pl-8 pr-3 text-[1rem] text-text md:text-sm outline-none placeholder:text-text-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            placeholder="Search repositories…"
+            autocomplete="off"
+            aria-label="Search repositories"
+          />
+        </label>
+        <div class="flex items-center gap-2 sm:w-56">
+          <label for="flow-repo-sort" class="shrink-0 text-sm text-text-muted">Sort</label>
+          <Select id="flow-repo-sort" v-model="sortModel" :items="REPO_SORT_OPTIONS" />
+        </div>
+      </div>
 
       <ul class="flex flex-col gap-2">
         <li v-for="repo in filteredRepos" :key="repo.id">
