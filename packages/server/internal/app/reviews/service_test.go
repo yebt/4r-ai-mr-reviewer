@@ -864,6 +864,9 @@ func (f notifyFakeRepoStore) Delete(context.Context, string) error    { return n
 func (f notifyFakeRepoStore) SetWebhook(context.Context, string, bool, string, bool) error {
 	return nil
 }
+func (f notifyFakeRepoStore) SetAllowMainRelease(context.Context, string, bool) error {
+	return nil
+}
 
 // TestNotifyFinishedIncludesMRLink proves the finished notification carries a
 // GitLab merge-request link built from the repo URL, with a trailing slash

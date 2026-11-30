@@ -96,3 +96,48 @@ func TestRepoSetWebhookUnknown(t *testing.T) {
 		t.Fatalf("SetWebhook unknown = %v, want repo.ErrNotFound", err)
 	}
 }
+
+// TestRepoSetAllowMainRelease asserts a new repo starts with allowMainRelease off,
+// that SetAllowMainRelease round-trips without touching other fields, and that an
+// unknown repo is ErrNotFound.
+func TestRepoSetAllowMainRelease(t *testing.T) {
+	ctx := context.Background()
+	s, accID := newRepoStore(t)
+
+	rp := repo.Repo{ID: id.New(), Name: "web", URL: "u", AccountID: accID, CreatedAt: time.Now().UTC()}
+	if err := s.Create(ctx, rp); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := s.Get(ctx, rp.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.AllowMainRelease {
+		t.Fatal("new repo allowMainRelease = true, want false")
+	}
+
+	if err := s.SetAllowMainRelease(ctx, rp.ID, true); err != nil {
+		t.Fatalf("SetAllowMainRelease(true): %v", err)
+	}
+	got, err = s.Get(ctx, rp.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !got.AllowMainRelease {
+		t.Fatal("after enable allowMainRelease = false, want true")
+	}
+	if got.Name != "web" || got.URL != "u" || got.AccountID != accID || got.WebhookEnabled {
+		t.Fatalf("SetAllowMainRelease mutated other fields: %+v", got)
+	}
+
+	if err := s.SetAllowMainRelease(ctx, rp.ID, false); err != nil {
+		t.Fatalf("SetAllowMainRelease(false): %v", err)
+	}
+	if got, _ = s.Get(ctx, rp.ID); got.AllowMainRelease {
+		t.Fatal("after disable allowMainRelease = true, want false")
+	}
+
+	if err := s.SetAllowMainRelease(ctx, "does-not-exist", true); !errors.Is(err, repo.ErrNotFound) {
+		t.Fatalf("SetAllowMainRelease unknown = %v, want repo.ErrNotFound", err)
+	}
+}
