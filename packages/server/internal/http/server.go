@@ -140,6 +140,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /repos/{id}/assign", s.assignRepo)
 	mux.HandleFunc("PATCH /repos/{id}/webhook", s.setRepoWebhook)
 	mux.HandleFunc("POST /repos/{id}/webhook/rotate", s.rotateRepoWebhookSecret)
+	mux.HandleFunc("PATCH /repos/{id}/flow", s.setRepoFlow)
 	mux.HandleFunc("DELETE /repos/{id}", s.deleteRepo)
 	mux.HandleFunc("GET /repos/{id}/merge-requests", s.listMergeRequests)
 	mux.HandleFunc("POST /repos/{id}/merge-requests/generate", s.generateMergeRequest)

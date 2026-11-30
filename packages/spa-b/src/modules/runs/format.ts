@@ -205,10 +205,13 @@ export function mergeRequestUrl(repoUrl: string, iid: number): string | null {
  * The tag a run pushes. The server stores the computed version bare in
  * `state.nextTag` and appends the "-dev" prerelease suffix only when tagging
  * a release run outside the main flow (server `tagSuffix`, which also treats
- * a release run with no flow as the dev flow). `null` before it's computed.
+ * a release run with no flow as the dev flow). A dev-flow release whose MR
+ * targets `main` (allowed when the repo's `allowMainRelease` is on) is tagged
+ * as a main release, so it keeps the bare version. `null` before it's computed.
  */
 export function releaseTag(run: RoutineRun): string | null {
   const next = run.state.nextTag
   if (typeof next !== 'string' || !next) return null
-  return run.kind === 'release' && run.flow !== 'main' ? `${next}-dev` : next
+  const isMainRelease = run.flow === 'main' || run.targetBranch === 'main'
+  return run.kind === 'release' && !isMainRelease ? `${next}-dev` : next
 }

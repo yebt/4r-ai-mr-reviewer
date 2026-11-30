@@ -253,3 +253,35 @@ func TestDeletingProviderClearsAssignment(t *testing.T) {
 		t.Fatalf("provider assignment should be cleared to \"\", got %q", got.ProviderID)
 	}
 }
+
+// TestSetAllowMainRelease asserts the service toggles the per-repo flag, returns
+// the updated repo, and surfaces ErrNotFound for an unknown repo.
+func TestSetAllowMainRelease(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	r, _ := f.svc.Add(ctx, AddInput{Name: "web", URL: "u", AccountID: f.accountID})
+	if r.AllowMainRelease {
+		t.Fatal("new repo allowMainRelease = true, want false")
+	}
+
+	on, err := f.svc.SetAllowMainRelease(ctx, r.ID, true)
+	if err != nil {
+		t.Fatalf("SetAllowMainRelease(true): %v", err)
+	}
+	if !on.AllowMainRelease || on.Name != "web" {
+		t.Fatalf("returned repo = %+v, want allowMainRelease=true and other fields intact", on)
+	}
+	got, err := f.svc.List(ctx)
+	if err != nil || len(got) != 1 || !got[0].AllowMainRelease {
+		t.Fatalf("persisted repos = %+v (err %v), want allowMainRelease=true", got, err)
+	}
+
+	off, err := f.svc.SetAllowMainRelease(ctx, r.ID, false)
+	if err != nil || off.AllowMainRelease {
+		t.Fatalf("SetAllowMainRelease(false) = %+v, %v; want flag off", off, err)
+	}
+
+	if _, err := f.svc.SetAllowMainRelease(ctx, "nope", true); !errors.Is(err, repo.ErrNotFound) {
+		t.Fatalf("SetAllowMainRelease(unknown) = %v, want ErrNotFound", err)
+	}
+}

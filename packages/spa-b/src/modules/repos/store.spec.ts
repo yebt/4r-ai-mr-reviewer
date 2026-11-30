@@ -37,6 +37,7 @@ const mockedCreateRepo = vi.mocked(reposApi.createRepo)
 const mockedAssignRepo = vi.mocked(reposApi.assignRepo)
 const mockedDeleteRepo = vi.mocked(reposApi.deleteRepo)
 const mockedSetRepoWebhook = vi.mocked(reposApi.setRepoWebhook)
+const mockedSetRepoFlowSettings = vi.mocked(reposApi.setRepoFlowSettings)
 
 function makeRepo(overrides: Partial<Repo> = {}): Repo {
   return {
@@ -51,6 +52,7 @@ function makeRepo(overrides: Partial<Repo> = {}): Repo {
     webhookRequireConfirmation: false,
     webhookSecret: '',
     webhookPath: '/webhooks/gitlab/r1',
+    allowMainRelease: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
@@ -128,6 +130,7 @@ describe('pure optimistic-patch helpers', () => {
     expect(optimistic.name).toBe('my-repo')
     expect(optimistic.webhookEnabled).toBe(false)
     expect(optimistic.webhookSecret).toBe('')
+    expect(optimistic.allowMainRelease).toBe(false)
   })
 })
 
@@ -258,5 +261,36 @@ describe('useReposStore (@pinia/colada)', () => {
     expect(mockedSetRepoWebhook).toHaveBeenCalledWith('r1', { enabled: true, requireConfirmation: false })
     expect(store.repos[0]).toEqual(updated)
     expect(mockToastSuccess).toHaveBeenCalledWith('Webhook updated')
+  })
+
+  it('setFlowSettings patches the row from the server response and toasts', async () => {
+    mockedListRepos.mockResolvedValueOnce([makeRepo({ id: 'r1', allowMainRelease: false })])
+    const { store } = mountStore()
+    await flushPromises()
+
+    const updated = makeRepo({ id: 'r1', allowMainRelease: true })
+    mockedSetRepoFlowSettings.mockResolvedValueOnce(updated)
+
+    await store.setFlowSettings('r1', { allowMainRelease: true })
+    await flushPromises()
+
+    expect(mockedSetRepoFlowSettings).toHaveBeenCalledWith('r1', { allowMainRelease: true })
+    expect(store.repos[0]).toEqual(updated)
+    expect(mockToastSuccess).toHaveBeenCalledWith('Flow settings updated')
+  })
+
+  it('setFlowSettings toasts the error and rethrows on failure, leaving the row unchanged', async () => {
+    const original = makeRepo({ id: 'r1', allowMainRelease: false })
+    mockedListRepos.mockResolvedValueOnce([original])
+    const { store } = mountStore()
+    await flushPromises()
+
+    mockedSetRepoFlowSettings.mockRejectedValueOnce(new Error('Nope'))
+
+    await expect(store.setFlowSettings('r1', { allowMainRelease: true })).rejects.toThrow('Nope')
+    await flushPromises()
+
+    expect(store.repos[0]).toEqual(original)
+    expect(mockToastError).toHaveBeenCalledWith('Nope')
   })
 })

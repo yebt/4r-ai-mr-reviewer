@@ -2,7 +2,8 @@
 /**
  * Release dialog — one component drives both release flows (`flow` prop),
  * opened either per-row from `MergeRequestListSection` (`flow="dev"`, an
- * existing MR targeting `development`) or from the MRs tab's header
+ * existing MR targeting `development`, or `main` when the repo allows main
+ * releases) or from the MRs tab's header
  * (`flow="main"`, no MR — the routine creates the development→main MR
  * itself). Owns its own `DialogRoot`, controlled via `open`/`update:open`
  * (mirrors `ReviewLaunchDialog`'s shape).

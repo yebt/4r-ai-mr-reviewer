@@ -7,8 +7,25 @@
  * rules are unit-testable independent of Reka/@pinia-colada wiring.
  */
 import type { CreateMainReleaseInput, CreateReleaseInput, Bump } from '@modules/runs/types'
+import type { MergeRequest, Repo } from '@modules/repos/types'
 
 export type ReleaseFlow = 'dev' | 'main'
+
+/**
+ * Whether an existing MR row offers the dev-flow "Release" action. An MR
+ * targeting `development` always can; one targeting `main` only when the
+ * repo opted in via `allowMainRelease` (the backend then tags it as a main
+ * release, without `-dev`). Mirrors the server gate in
+ * `routines/service.go#CreateRelease`. `repo` is `undefined` while the
+ * repos list hasn't settled — `main` targets stay hidden until it does.
+ */
+export function canReleaseMergeRequest(
+  mr: Pick<MergeRequest, 'targetBranch'>,
+  repo: Pick<Repo, 'allowMainRelease'> | undefined,
+): boolean {
+  if (mr.targetBranch === 'development') return true
+  return mr.targetBranch === 'main' && repo?.allowMainRelease === true
+}
 
 /** Curated quick-pick reaction emojis — GitLab award-emoji NAMES (not
  * unicode), ported verbatim from the old app's `EMOJI_CHOICES`. */

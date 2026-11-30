@@ -9,9 +9,10 @@
  * fetches reviews once (colada's cache dedupes by key).
  *
  * Each row's `#actions` slot defaults to "Review" (opens `ReviewLaunchDialog`,
- * slice 2) plus, for an MR targeting `development`, "Release" (opens
- * `ReleaseDialog` with `flow="dev"`, slice 3 — the backend's dev-flow release
- * only supports a `development` target, see `routines/service.go#CreateRelease`)
+ * slice 2) plus "Release" (opens `ReleaseDialog` with `flow="dev"`, slice 3)
+ * for an MR targeting `development`, or targeting `main` when the repo's
+ * `allowMainRelease` flag is on — see `canReleaseMergeRequest` in
+ * `../release.ts`, mirroring `routines/service.go#CreateRelease`)
  * — still a real scoped slot, so a call site can still override it. The
  * `#header-actions` slot stays a pass-through (the page uses it for the
  * "New MR" and "Release to main" buttons, both wired at the page level
@@ -34,6 +35,7 @@ import { listRepoReviews, repoReviewsQueryKey } from '@modules/reviews/api'
 import { isReviewActive } from '@modules/reviews'
 import { ReviewStatusChip } from '@modules/reviews'
 import { latestReviewByMr, repoMergeRequestsQueryKey } from '../mergeRequests'
+import { canReleaseMergeRequest } from '../release'
 import ReviewLaunchDialog from './ReviewLaunchDialog.vue'
 import ReleaseDialog from './ReleaseDialog.vue'
 
@@ -158,7 +160,7 @@ function openReleaseDialog(mr: MergeRequest) {
               Review
             </Button>
             <Button
-              v-if="mr.targetBranch === 'development'"
+              v-if="canReleaseMergeRequest(mr, repo)"
               type="button"
               variant="outline"
               size="sm"

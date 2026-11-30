@@ -424,6 +424,25 @@ func (s *Server) setRepoWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toRepo(rp))
 }
 
+// setRepoFlow updates the repo's Flow settings. Today that is only
+// allowMainRelease, which lets the dev-flow release also release MRs into "main".
+// Returns the updated repo; an unknown repo is 404.
+func (s *Server) setRepoFlow(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		AllowMainRelease bool `json:"allowMainRelease"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, err, http.StatusBadRequest)
+		return
+	}
+	rp, err := s.repos.SetAllowMainRelease(r.Context(), r.PathValue("id"), in.AllowMainRelease)
+	if err != nil {
+		writeErr(w, err, http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRepo(rp))
+}
+
 // rotateRepoWebhookSecret replaces the repo's webhook secret with a fresh one and
 // returns the updated repo (including the new secret to paste into GitLab).
 func (s *Server) rotateRepoWebhookSecret(w http.ResponseWriter, r *http.Request) {
@@ -835,8 +854,11 @@ type repoResp struct {
 	WebhookSecret string `json:"webhookSecret"`
 	// WebhookPath is the path GitLab should POST events to (combine with the
 	// browser origin to form the full URL).
-	WebhookPath string    `json:"webhookPath"`
-	CreatedAt   time.Time `json:"createdAt"`
+	WebhookPath string `json:"webhookPath"`
+	// AllowMainRelease lets the Flow "Release" action also release MRs that
+	// target "main" (tagged without "-dev").
+	AllowMainRelease bool      `json:"allowMainRelease"`
+	CreatedAt        time.Time `json:"createdAt"`
 }
 
 func toRepo(rp domainrepo.Repo) repoResp {
@@ -844,9 +866,10 @@ func toRepo(rp domainrepo.Repo) repoResp {
 		ID: rp.ID, Name: rp.Name, URL: rp.URL, AccountID: rp.AccountID,
 		ProviderID: rp.ProviderID, Model: rp.Model, DefaultProfileID: rp.DefaultProfileID,
 		WebhookEnabled: rp.WebhookEnabled, WebhookRequireConfirmation: rp.WebhookRequireConfirmation,
-		WebhookSecret: rp.WebhookSecret,
-		WebhookPath:   "/webhooks/gitlab/" + rp.ID,
-		CreatedAt:     rp.CreatedAt,
+		WebhookSecret:    rp.WebhookSecret,
+		WebhookPath:      "/webhooks/gitlab/" + rp.ID,
+		AllowMainRelease: rp.AllowMainRelease,
+		CreatedAt:        rp.CreatedAt,
 	}
 }
 

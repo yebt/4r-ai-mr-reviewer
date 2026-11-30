@@ -21,15 +21,15 @@ func NewRepoStore(db *sql.DB) *RepoStore {
 
 var _ repo.Repository = (*RepoStore)(nil)
 
-const repoCols = `id, name, url, account_id, provider_id, model, created_at, webhook_secret, webhook_enabled, webhook_require_confirmation, default_profile_id`
+const repoCols = `id, name, url, account_id, provider_id, model, created_at, webhook_secret, webhook_enabled, webhook_require_confirmation, default_profile_id, allow_main_release`
 
 // Create inserts a repo row.
 func (r *RepoStore) Create(ctx context.Context, x repo.Repo) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO repos(`+repoCols+`) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO repos(`+repoCols+`) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		x.ID, x.Name, x.URL, x.AccountID, nullString(x.ProviderID), x.Model, formatTime(x.CreatedAt),
 		x.WebhookSecret, boolToInt(x.WebhookEnabled), boolToInt(x.WebhookRequireConfirmation),
-		nullString(x.DefaultProfileID))
+		nullString(x.DefaultProfileID), boolToInt(x.AllowMainRelease))
 	if err != nil {
 		return fmt.Errorf("repo store: create: %w", err)
 	}
@@ -115,6 +115,24 @@ func (r *RepoStore) SetWebhook(ctx context.Context, id string, enabled bool, sec
 	return nil
 }
 
+// SetAllowMainRelease updates only the allow-main-release flow setting, leaving
+// every other field untouched. Returns ErrNotFound when the repo does not exist.
+func (r *RepoStore) SetAllowMainRelease(ctx context.Context, id string, allow bool) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE repos SET allow_main_release = ? WHERE id = ?`, boolToInt(allow), id)
+	if err != nil {
+		return fmt.Errorf("repo store: set allow main release: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return repo.ErrNotFound
+	}
+	return nil
+}
+
 func scanRepo(s scanner) (repo.Repo, error) {
 	var (
 		x                  repo.Repo
@@ -123,14 +141,16 @@ func scanRepo(s scanner) (repo.Repo, error) {
 		createdAt          string
 		webhookEnabled     int
 		webhookRequireConf int
+		allowMainRelease   int
 	)
-	if err := s.Scan(&x.ID, &x.Name, &x.URL, &x.AccountID, &providerID, &x.Model, &createdAt, &x.WebhookSecret, &webhookEnabled, &webhookRequireConf, &defaultProfileID); err != nil {
+	if err := s.Scan(&x.ID, &x.Name, &x.URL, &x.AccountID, &providerID, &x.Model, &createdAt, &x.WebhookSecret, &webhookEnabled, &webhookRequireConf, &defaultProfileID, &allowMainRelease); err != nil {
 		return repo.Repo{}, err
 	}
 	x.ProviderID = providerID.String
 	x.DefaultProfileID = defaultProfileID.String
 	x.WebhookEnabled = webhookEnabled != 0
 	x.WebhookRequireConfirmation = webhookRequireConf != 0
+	x.AllowMainRelease = allowMainRelease != 0
 	t, err := parseTime(createdAt)
 	if err != nil {
 		return repo.Repo{}, err

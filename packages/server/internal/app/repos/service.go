@@ -136,6 +136,21 @@ func (s *Service) SetWebhook(ctx context.Context, id string, enabled, requireCon
 	return x, nil
 }
 
+// SetAllowMainRelease toggles whether the dev-flow release routine may also
+// release merge requests that target "main" for this repo, and returns the
+// updated repo. Returns ErrNotFound when the repo does not exist.
+func (s *Service) SetAllowMainRelease(ctx context.Context, id string, allow bool) (repo.Repo, error) {
+	x, err := s.repos.Get(ctx, id)
+	if err != nil {
+		return repo.Repo{}, err
+	}
+	if err := s.repos.SetAllowMainRelease(ctx, id, allow); err != nil {
+		return repo.Repo{}, err
+	}
+	x.AllowMainRelease = allow
+	return x, nil
+}
+
 // RotateWebhookSecret replaces the repo's webhook secret with a fresh random one
 // and returns the updated repo. The enabled flag is unchanged. Use it when the
 // current token may be compromised; the user must then update the token in

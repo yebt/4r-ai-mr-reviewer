@@ -9,6 +9,7 @@ import type {
   MergeRequest,
   Preflight,
   Repo,
+  SetFlowSettingsPayload,
   SetWebhookPayload,
 } from './types'
 
@@ -50,6 +51,11 @@ export function assignRepo(id: string, payload: AssignRepoPayload): Promise<Repo
 
 export function setRepoWebhook(id: string, payload: SetWebhookPayload): Promise<Repo> {
   return request<Repo>('PATCH', `/repos/${id}/webhook`, payload)
+}
+
+/** `PATCH /repos/{id}/flow` — per-repo Flow settings; returns the updated repo. */
+export function setRepoFlowSettings(id: string, payload: SetFlowSettingsPayload): Promise<Repo> {
+  return request<Repo>('PATCH', `/repos/${id}/flow`, payload)
 }
 
 export function rotateRepoWebhookSecret(id: string): Promise<Repo> {

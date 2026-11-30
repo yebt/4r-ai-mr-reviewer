@@ -1514,6 +1514,113 @@ func TestCreateReleaseRejectsNonDevelopmentTarget(t *testing.T) {
 	}
 }
 
+// mainTargetReleaseState is a dev-flow fixture whose MR targets "main": a pure
+// 1.2.3 release alongside a 1.4.0-dev prerelease that must NOT become the base
+// (a release into main is a pure release, never "-dev").
+func mainTargetReleaseState() *fakeReleaseState {
+	st := devReleaseState()
+	st.targetBranch = "main"
+	st.tags = []string{"1.2.3", "1.4.0-dev"}
+	return st
+}
+
+func TestCreateReleaseRejectsMainTargetWhenFlagOff(t *testing.T) {
+	st := mainTargetReleaseState()
+	srv := newFakeReleaseGitLab(t, st)
+	ctx, svc, repoID := setupRoutinesTest(t, srv.URL)
+	_, err := svc.CreateRelease(ctx, ReleaseInput{RepoID: repoID, MRIID: 7})
+	if err == nil || !strings.Contains(err.Error(), "allow main release") {
+		t.Fatalf("CreateRelease(main target, flag off) = %v, want an error naming the repo setting", err)
+	}
+}
+
+func TestReleaseIntoMainWhenAllowedTagsWithoutDevSuffix(t *testing.T) {
+	st := mainTargetReleaseState()
+	st.mergedAfterGets = 4
+	st.mergeCommitSHA = "mainmergesha"
+	srv := newFakeReleaseGitLab(t, st)
+	ctx, svc, repoID := setupRoutinesTest(t, srv.URL)
+	svc.mergePollInterval = time.Millisecond
+	if err := svc.repos.SetAllowMainRelease(ctx, repoID, true); err != nil {
+		t.Fatalf("SetAllowMainRelease: %v", err)
+	}
+
+	gate := driveToGate(t, ctx, svc, repoID)
+
+	// Same ledger as the dev release: no create_mr / wait_pipeline steps.
+	wantSteps := []string{"verify", "react", "approve", "compute_tag", "confirm", "merge", "tag", "notify"}
+	if len(gate.Steps) != len(wantSteps) {
+		t.Fatalf("steps = %+v, want %v", gate.Steps, wantSteps)
+	}
+	for i, name := range wantSteps {
+		if gate.Steps[i].Name != name {
+			t.Fatalf("step[%d] = %q, want %q", i, gate.Steps[i].Name, name)
+		}
+	}
+	var params releaseParams
+	if err := json.Unmarshal(gate.Params, &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	if params.TargetBranch != "main" {
+		t.Errorf("params.targetBranch = %q, want main", params.TargetBranch)
+	}
+	var state releaseState
+	if err := json.Unmarshal(gate.State, &state); err != nil {
+		t.Fatalf("decode state: %v", err)
+	}
+	// Base is the highest PURE release (1.2.3), not the 1.4.0-dev prerelease.
+	if state.LastTag != "1.2.3" || state.NextTag != "1.3.1" {
+		t.Errorf("lastTag/nextTag = %q/%q, want 1.2.3/1.3.1", state.LastTag, state.NextTag)
+	}
+
+	confirmed, err := svc.Confirm(ctx, gate.ID, "merge")
+	if err != nil {
+		t.Fatalf("Confirm(merge): %v", err)
+	}
+	if err := svc.execute(ctx, confirmed); err != nil {
+		t.Fatalf("execute (after confirm): %v", err)
+	}
+	done, _ := svc.Get(ctx, gate.ID)
+	if done.Status != routine.RunDone {
+		t.Fatalf("status = %q, want done (lastError %q)", done.Status, done.LastError)
+	}
+	if st.mergeCount != 1 {
+		t.Errorf("mergeCount = %d, want 1", st.mergeCount)
+	}
+	if st.createTagCount != 1 || st.lastTagName != "1.3.1" {
+		t.Errorf("tag = %q (count %d), want 1.3.1 (no -dev suffix)", st.lastTagName, st.createTagCount)
+	}
+	if st.createMRCount != 0 {
+		t.Errorf("createMRCount = %d, want 0 (the MR already exists)", st.createMRCount)
+	}
+}
+
+func TestPreviewNextTagForMainTargetMR(t *testing.T) {
+	st := mainTargetReleaseState()
+	srv := newFakeReleaseGitLab(t, st)
+	ctx, svc, repoID := setupRoutinesTest(t, srv.URL)
+
+	res, err := svc.PreviewNextTag(ctx, PreviewInput{RepoID: repoID, MRIID: 7})
+	if err != nil {
+		t.Fatalf("PreviewNextTag: %v", err)
+	}
+	if res.LastTag != "1.2.3" || res.NextTag != "1.3.1" {
+		t.Errorf("preview last/next = %q/%q, want 1.2.3/1.3.1 (pure-release base)", res.LastTag, res.NextTag)
+	}
+
+	// An MR into development keeps the dev base (highest tag including -dev).
+	st.mu.Lock()
+	st.targetBranch = "development"
+	st.mu.Unlock()
+	res, err = svc.PreviewNextTag(ctx, PreviewInput{RepoID: repoID, MRIID: 7})
+	if err != nil {
+		t.Fatalf("PreviewNextTag(dev): %v", err)
+	}
+	if res.LastTag != "1.4.0-dev" {
+		t.Errorf("dev preview lastTag = %q, want 1.4.0-dev", res.LastTag)
+	}
+}
+
 func TestCreateReleaseRejectsBadInputs(t *testing.T) {
 	st := devReleaseState()
 	srv := newFakeReleaseGitLab(t, st)

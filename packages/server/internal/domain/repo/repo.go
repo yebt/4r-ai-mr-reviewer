@@ -36,6 +36,10 @@ type Repo struct {
 	// in the awaiting_approval state and only runs once the user approves it in
 	// the app. When false (the default) webhook reviews auto-run as before.
 	WebhookRequireConfirmation bool
+	// AllowMainRelease lets the dev-flow release routine also release merge
+	// requests that target "main" (tagged as a pure release, without "-dev").
+	// When false (the default) only MRs into "development" can be released.
+	AllowMainRelease bool
 }
 
 // Repository persists tracked repos.
@@ -48,4 +52,7 @@ type Repository interface {
 	// SetWebhook updates only the webhook enable flag, secret and the
 	// require-confirmation gate. Returns ErrNotFound if the repo does not exist.
 	SetWebhook(ctx context.Context, id string, enabled bool, secret string, requireConfirmation bool) error
+	// SetAllowMainRelease updates only the allow-main-release flow setting.
+	// Returns ErrNotFound if the repo does not exist.
+	SetAllowMainRelease(ctx context.Context, id string, allow bool) error
 }

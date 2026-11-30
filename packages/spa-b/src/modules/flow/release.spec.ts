@@ -4,6 +4,7 @@ import {
   addEmoji,
   buildDevReleasePayload,
   buildMainReleasePayload,
+  canReleaseMergeRequest,
   customEmojis,
   defaultMergeWhenPipelineSucceeds,
   defaultReleaseFormState,
@@ -253,5 +254,22 @@ describe('mainReleaseBranchProblem', () => {
     expect(mainReleaseBranchProblem(makeForm({ sourceBranch: 'main', targetBranch: ' main ' }))).toBe(
       'Source and target must be different branches.',
     )
+  })
+})
+
+describe('canReleaseMergeRequest', () => {
+  it('allows an MR targeting development regardless of the repo setting', () => {
+    expect(canReleaseMergeRequest({ targetBranch: 'development' }, undefined)).toBe(true)
+    expect(canReleaseMergeRequest({ targetBranch: 'development' }, { allowMainRelease: false })).toBe(true)
+  })
+
+  it('allows an MR targeting main only when the repo allows main releases', () => {
+    expect(canReleaseMergeRequest({ targetBranch: 'main' }, { allowMainRelease: true })).toBe(true)
+    expect(canReleaseMergeRequest({ targetBranch: 'main' }, { allowMainRelease: false })).toBe(false)
+    expect(canReleaseMergeRequest({ targetBranch: 'main' }, undefined)).toBe(false)
+  })
+
+  it('never allows any other target branch', () => {
+    expect(canReleaseMergeRequest({ targetBranch: 'feature/x' }, { allowMainRelease: true })).toBe(false)
   })
 })

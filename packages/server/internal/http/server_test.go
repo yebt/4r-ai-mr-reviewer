@@ -700,3 +700,58 @@ func containsString(xs []string, want string) bool {
 	}
 	return false
 }
+
+// TestSetRepoFlowOverHTTP exercises PATCH /repos/{id}/flow: the repo DTO carries
+// allowMainRelease (false by default), the PATCH toggles it and returns the
+// updated repo, and an unknown repo is 404.
+func TestSetRepoFlowOverHTTP(t *testing.T) {
+	srv := newTestServer(t)
+
+	acctResp := postJSON(t, srv.URL+"/accounts", map[string]any{"name": "a", "baseUrl": "https://gitlab.com", "token": "t"})
+	var acct struct{ ID string }
+	decodeBody(t, acctResp, &acct)
+
+	repoResp := postJSON(t, srv.URL+"/repos", map[string]any{"name": "web", "url": "https://gitlab.com/g/p", "accountId": acct.ID})
+	if repoResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create repo status = %d", repoResp.StatusCode)
+	}
+	var created struct {
+		ID               string `json:"id"`
+		AllowMainRelease *bool  `json:"allowMainRelease"`
+	}
+	decodeBody(t, repoResp, &created)
+	if created.AllowMainRelease == nil || *created.AllowMainRelease {
+		t.Fatalf("created allowMainRelease = %v, want present and false", created.AllowMainRelease)
+	}
+
+	patchResp := sendJSON(t, http.MethodPatch, srv.URL+"/repos/"+created.ID+"/flow", map[string]any{"allowMainRelease": true})
+	if patchResp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH flow status = %d, want 200", patchResp.StatusCode)
+	}
+	var patched struct {
+		ID               string `json:"id"`
+		Name             string `json:"name"`
+		AllowMainRelease bool   `json:"allowMainRelease"`
+	}
+	decodeBody(t, patchResp, &patched)
+	if !patched.AllowMainRelease || patched.ID != created.ID || patched.Name != "web" {
+		t.Fatalf("PATCH flow body = %+v, want allowMainRelease=true for the same repo", patched)
+	}
+
+	listResp, err := http.Get(srv.URL + "/repos")
+	if err != nil {
+		t.Fatalf("GET /repos: %v", err)
+	}
+	var list []struct {
+		AllowMainRelease bool `json:"allowMainRelease"`
+	}
+	decodeBody(t, listResp, &list)
+	if len(list) != 1 || !list[0].AllowMainRelease {
+		t.Fatalf("listed repos = %+v, want allowMainRelease persisted", list)
+	}
+
+	bad := sendJSON(t, http.MethodPatch, srv.URL+"/repos/nope/flow", map[string]any{"allowMainRelease": true})
+	if bad.StatusCode != http.StatusNotFound {
+		t.Fatalf("PATCH flow unknown repo status = %d, want 404", bad.StatusCode)
+	}
+}

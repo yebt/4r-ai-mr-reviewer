@@ -2,7 +2,8 @@
  * Repos feature — DTO and payload types, verified against the real backend
  * contract (`curl -s http://localhost:8082/repos`). `providerId`/`model`/
  * `defaultProfileId` of `''` mean "use default"; `webhookSecret` is `''`
- * until the webhook is enabled.
+ * until the webhook is enabled. `allowMainRelease` lets the Flow "Release"
+ * action also release merge requests that target `main` (default off).
  *
  * Reviews and Runs now live in their own `modules/reviews` and
  * `modules/runs` — this file stays repo-only.
@@ -20,6 +21,7 @@ export interface Repo {
   webhookRequireConfirmation: boolean
   webhookSecret: string
   webhookPath: string
+  allowMainRelease: boolean
   createdAt: string
 }
 
@@ -60,6 +62,15 @@ export interface AssignRepoPayload {
 export interface SetWebhookPayload {
   enabled: boolean
   requireConfirmation: boolean
+}
+
+/**
+ * `PATCH /repos/{id}/flow` body — per-repo Flow settings. `allowMainRelease`
+ * lets the dev-flow release also merge MRs targeting `main` (tagged as a
+ * main release, without the `-dev` suffix).
+ */
+export interface SetFlowSettingsPayload {
+  allowMainRelease: boolean
 }
 
 /**

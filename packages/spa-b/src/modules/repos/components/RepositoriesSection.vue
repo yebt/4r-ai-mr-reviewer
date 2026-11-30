@@ -4,8 +4,8 @@
  * rows, secondary/destructive row actions collapsed into a Reka
  * `DropdownMenu`). `components/<Section>.vue` (list) + `components/
  * <Entity>Form.vue` (create/reassign, opened in a Reka Dialog) +
- * `components/WebhookDialog.vue` (a second, standalone dialog for the
- * webhook config), backed by a feature-scoped Pinia store.
+ * `components/WebhookDialog.vue` / `components/FlowSettingsDialog.vue`
+ * (standalone dialogs for the webhook config and per-repo Flow settings), backed by a feature-scoped Pinia store.
  *
  * `useAccountsStore`/`useProvidersStore` are read-only dependencies here,
  * used only to resolve `accountId`/`providerId` into display labels for the
@@ -34,6 +34,7 @@ import { useAccountsStore } from '@modules/accounts/store'
 import { useProvidersStore } from '@modules/providers/store'
 import RepoForm from './RepoForm.vue'
 import WebhookDialog from './WebhookDialog.vue'
+import FlowSettingsDialog from './FlowSettingsDialog.vue'
 import { useReposStore } from '../store'
 import type { Repo } from '../types'
 import { resolveErrorMessage } from '@shared/api/resolveErrorMessage'
@@ -101,6 +102,23 @@ function openWebhookDialog(repo: Repo) {
 function handleWebhookDialogOpenChange(open: boolean) {
   webhookDialogOpen.value = open
   if (!open) webhookRepoId.value = null
+}
+
+const flowSettingsDialogOpen = ref(false)
+const flowSettingsRepoId = ref<string | null>(null)
+// Looked up by id, like `webhookRepo`, so the Switch reflects the latest cache row.
+const flowSettingsRepo = computed(
+  () => store.repos.find((repo) => repo.id === flowSettingsRepoId.value) ?? null,
+)
+
+function openFlowSettingsDialog(repo: Repo) {
+  flowSettingsRepoId.value = repo.id
+  flowSettingsDialogOpen.value = true
+}
+
+function handleFlowSettingsDialogOpenChange(open: boolean) {
+  flowSettingsDialogOpen.value = open
+  if (!open) flowSettingsRepoId.value = null
 }
 
 const deletingId = ref<string | null>(null)
@@ -199,6 +217,12 @@ async function handleDelete(repo: Repo) {
                 >
                   Webhook
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  class="flex min-h-8 cursor-pointer items-center rounded-sm px-2 text-sm text-text outline-none data-[highlighted]:bg-bg-hover"
+                  @select="openFlowSettingsDialog(repo)"
+                >
+                  Flow settings
+                </DropdownMenuItem>
                 <DropdownMenuSeparator class="my-1 h-px bg-line-subtle" />
                 <ConfirmDialog
                   :title='`Delete "${repo.name}"?`'
@@ -252,5 +276,10 @@ async function handleDelete(repo: Repo) {
     </DialogRoot>
 
     <WebhookDialog :open="webhookDialogOpen" :repo="webhookRepo" @update:open="handleWebhookDialogOpenChange" />
+    <FlowSettingsDialog
+      :open="flowSettingsDialogOpen"
+      :repo="flowSettingsRepo"
+      @update:open="handleFlowSettingsDialogOpenChange"
+    />
   </section>
 </template>

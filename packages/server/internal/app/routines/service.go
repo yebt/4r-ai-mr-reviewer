@@ -228,14 +228,32 @@ func effectiveMRIID(run routine.Run, state releaseState) int {
 	return state.MRIID
 }
 
+// releasesIntoMain reports whether a release run lands on main and is therefore a
+// pure release: the main flow, or a dev-flow release of an MR that targets
+// "main" (allowed per repo by AllowMainRelease). Such releases tag without
+// "-dev" and base their version on the highest pure release.
+func releasesIntoMain(p releaseParams) bool {
+	return p.Flow == flowMain || p.TargetBranch == mainBranch
+}
+
 // tagSuffix is the prerelease suffix appended to the computed version at the tag
-// step: empty for the main flow (a pure release), "-dev" otherwise (the dev flow,
-// including runs created before the Flow field existed).
-func tagSuffix(flow string) string {
-	if flow == flowMain {
+// step: empty for a release into main (a pure release), "-dev" otherwise (the dev
+// flow into development, including runs created before the Flow field existed).
+func tagSuffix(p releaseParams) string {
+	if releasesIntoMain(p) {
 		return ""
 	}
 	return "-dev"
+}
+
+// devFlowBaseTag picks the version base for a dev-flow release: the highest pure
+// release when the MR targets main (so a "-dev" prerelease never becomes the
+// base of a main tag), otherwise the highest tag overall.
+func devFlowBaseTag(existing []string, targetBranch string) string {
+	if targetBranch == mainBranch {
+		return routine.HighestMainBase(existing, false)
+	}
+	return routine.HighestSemver(existing)
 }
 
 // flowNoun is a human label for a release flow, used in messages ("main
@@ -515,12 +533,13 @@ type ReleaseInput struct {
 
 // CreateRelease validates the repo and MR, applies defaults, and records a
 // pending release run with the fixed verify→...→notify ledger, then wakes the
-// worker. This slice supports the DEV flow only: the MR must already exist and
-// target "development"; any other target is rejected (the main flow is a later
-// slice). It returns repo.ErrNotFound for an unknown repo, routine.ErrDuplicateRun
+// worker. The MR must already exist and target "development", or "main" when the
+// repo enables AllowMainRelease (same steps; tagged as a pure release without
+// "-dev"). Any other target is rejected. It returns repo.ErrNotFound for an unknown repo, routine.ErrDuplicateRun
 // for a second active run on the same MR, and a validation error otherwise.
 func (s *Service) CreateRelease(ctx context.Context, in ReleaseInput) (routine.Run, error) {
-	if _, err := s.repos.Get(ctx, in.RepoID); err != nil {
+	rp, err := s.repos.Get(ctx, in.RepoID)
+	if err != nil {
 		return routine.Run{}, err
 	}
 	if in.MRIID <= 0 {
@@ -575,7 +594,12 @@ func (s *Service) CreateRelease(ctx context.Context, in ReleaseInput) (routine.R
 	if err != nil {
 		return routine.Run{}, fmt.Errorf("get merge request: %w", err)
 	}
-	if mr.TargetBranch != devBranch {
+	switch {
+	case mr.TargetBranch == devBranch:
+	case mr.TargetBranch == mainBranch && rp.AllowMainRelease:
+	case mr.TargetBranch == mainBranch:
+		return routine.Run{}, fmt.Errorf("routine: release for target %q is not supported yet (enable the repo's \"allow main release\" flow setting)", mr.TargetBranch)
+	default:
 		return routine.Run{}, fmt.Errorf("routine: release for target %q is not supported yet (dev flow only)", mr.TargetBranch)
 	}
 
@@ -907,8 +931,9 @@ type PreviewResult struct {
 
 // PreviewNextTag computes the next release tag WITHOUT creating a run or mutating
 // the repo, mirroring the compute_tag step exactly (main ignores -dev tags unless
-// IncludeDev opts to count them; dev counts the MR's commits) so the release modal
-// can show the exact tag up front.
+// IncludeDev opts to count them; dev counts the MR's commits and, for an MR into
+// main, bases on the highest pure release) so the release modal can show the
+// exact tag up front.
 func (s *Service) PreviewNextTag(ctx context.Context, in PreviewInput) (PreviewResult, error) {
 	bump := in.Bump
 	if bump == "" {
@@ -961,7 +986,13 @@ func (s *Service) PreviewNextTag(ctx context.Context, in PreviewInput) (PreviewR
 		if in.MRIID <= 0 {
 			return PreviewResult{}, fmt.Errorf("routines: a merge request is required to preview a dev release")
 		}
-		lastTag = routine.HighestSemver(existing)
+		// The base depends on the MR's target, exactly as compute_tag decides it: a
+		// release into main bases on the highest pure release.
+		mr, err := gl.GetMergeRequest(ctx, projectID, in.MRIID)
+		if err != nil {
+			return PreviewResult{}, fmt.Errorf("get merge request: %w", err)
+		}
+		lastTag = devFlowBaseTag(existing, mr.TargetBranch)
 		commits, err := gl.MergeRequestCommits(ctx, projectID, in.MRIID)
 		if err != nil {
 			return PreviewResult{}, fmt.Errorf("get merge request commits: %w", err)
@@ -1674,7 +1705,7 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 			for _, t := range tags {
 				existing = append(existing, t.Name)
 			}
-			lastTag := routine.HighestSemver(existing)
+			lastTag := devFlowBaseTag(existing, params.TargetBranch)
 
 			commits, err := gl.MergeRequestCommits(ctx, projectID, mrIID)
 			if err != nil {
@@ -1720,9 +1751,9 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 		if state.MergeSHA == "" {
 			return "", fmt.Errorf("merge request !%d has no merge commit SHA to tag", mrIID)
 		}
-		// The tag name is the computed next version plus a flow-dependent suffix:
-		// "-dev" for the dev flow, empty (a pure release) for the main flow.
-		finalName := state.NextTag + tagSuffix(params.Flow)
+		// The tag name is the computed next version plus a target-dependent suffix:
+		// "-dev" into development, empty (a pure release) into main.
+		finalName := state.NextTag + tagSuffix(params)
 
 		tags, err := gl.ListTags(ctx, projectID)
 		if err != nil {
@@ -1747,9 +1778,9 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 		// tag, the repo, the flow, and the merged MR. The repo name is best-effort —
 		// fall back to the repo id if the lookup fails, since notification must never
 		// hold up (or fail) a finished release.
-		flow := params.Flow
-		if flow == "" {
-			flow = flowDevelopment
+		flow := flowDevelopment
+		if releasesIntoMain(params) {
+			flow = flowMain
 		}
 		repoName := run.RepoID
 		repoURL := ""
@@ -1762,9 +1793,9 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 			}
 			repoURL = rp.URL
 		}
-		summary := releaseSummary(state.NextTag+tagSuffix(params.Flow), repoName, repoURL, flow, mrIID, state.FeatCount, state.FixCount)
+		summary := releaseSummary(state.NextTag+tagSuffix(params), repoName, repoURL, flow, mrIID, state.FeatCount, state.FixCount)
 		if s.notifier == nil {
-			s.logger.Printf("routines: release %s notification skipped (no notifier configured)", state.NextTag+tagSuffix(params.Flow))
+			s.logger.Printf("routines: release %s notification skipped (no notifier configured)", state.NextTag+tagSuffix(params))
 			return "No notifier configured", nil
 		}
 		if err := s.notifier.Notify(ctx, run.RepoID, summary); err != nil {
