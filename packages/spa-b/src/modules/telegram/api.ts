@@ -20,6 +20,15 @@ export function updateTelegramTarget(
   return request<TelegramTarget>('PUT', `/telegram/${id}`, payload)
 }
 
+/**
+ * Copies a stored target server-side (the write-only bot token included) and
+ * returns the new target: named "<name> (copy)", never default. Throws
+ * ApiError 404 for an unknown id.
+ */
+export function duplicateTelegramTarget(id: string): Promise<TelegramTarget> {
+  return request<TelegramTarget>('POST', `/telegram/${id}/duplicate`)
+}
+
 export function setDefaultTelegramTarget(id: string): Promise<void> {
   return request<void>('POST', `/telegram/${id}/default`)
 }

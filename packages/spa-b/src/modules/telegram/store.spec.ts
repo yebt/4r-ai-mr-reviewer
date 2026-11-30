@@ -41,6 +41,7 @@ const mockedCreateTelegramTarget = vi.mocked(telegramApi.createTelegramTarget)
 const mockedUpdateTelegramTarget = vi.mocked(telegramApi.updateTelegramTarget)
 const mockedDeleteTelegramTarget = vi.mocked(telegramApi.deleteTelegramTarget)
 const mockedSetDefaultTelegramTarget = vi.mocked(telegramApi.setDefaultTelegramTarget)
+const mockedDuplicateTelegramTarget = vi.mocked(telegramApi.duplicateTelegramTarget)
 
 function makeTarget(overrides: Partial<TelegramTarget> = {}): TelegramTarget {
   return {
@@ -296,6 +297,43 @@ describe('useTelegramStore (@pinia/colada)', () => {
 
     expect(mockToastSuccess).toHaveBeenCalledWith('Telegram target saved')
     expect(mockToastError).not.toHaveBeenCalled()
+  })
+
+  it('duplicateTarget appends the server copy to the cache, toasts, and resolves with the copy', async () => {
+    const source = makeTarget({ id: 't1', name: 'Internal channel', isDefault: true, isBot: true })
+    mockedListTelegramTargets.mockResolvedValueOnce([source])
+    const { store } = mountStore()
+    await flushPromises()
+
+    const copy = makeTarget({ id: 't2', name: 'Internal channel (copy)', isDefault: false, isBot: false })
+    mockedDuplicateTelegramTarget.mockResolvedValueOnce(copy)
+    mockedListTelegramTargets.mockResolvedValueOnce([source, copy])
+
+    const result = await store.duplicateTarget('t1')
+    await flushPromises()
+
+    expect(mockedDuplicateTelegramTarget).toHaveBeenCalledWith('t1')
+    expect(result).toEqual(copy)
+    expect(store.targets.map((t) => t.id)).toEqual(['t1', 't2'])
+    expect(mockToastSuccess).toHaveBeenCalledWith('Telegram target duplicated')
+    // Reconciled with the server afterwards.
+    expect(mockedListTelegramTargets.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('duplicateTarget rejects and toasts on failure, leaving the cache unchanged', async () => {
+    mockedListTelegramTargets.mockResolvedValueOnce([makeTarget({ id: 't1' })])
+    const { store } = mountStore()
+    await flushPromises()
+
+    mockedDuplicateTelegramTarget.mockRejectedValueOnce(new Error('Telegram target not found'))
+    mockedListTelegramTargets.mockResolvedValueOnce([makeTarget({ id: 't1' })])
+
+    await expect(store.duplicateTarget('t1')).rejects.toThrow('Telegram target not found')
+    await flushPromises()
+
+    expect(store.targets.map((t) => t.id)).toEqual(['t1'])
+    expect(mockToastError).toHaveBeenCalledWith('Telegram target not found')
+    expect(mockToastSuccess).not.toHaveBeenCalled()
   })
 
   it('testTarget delegates to the API: resolves on success, rejects on delivery failure', async () => {

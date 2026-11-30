@@ -230,6 +230,32 @@ func TestDuplicateCopiesFieldsAndToken(t *testing.T) {
 	}
 }
 
+// TestDuplicateSurvivesOriginalRemoval: the copy owns its token, so removing
+// the source (which deletes the source's secret) leaves the copy working.
+func TestDuplicateSurvivesOriginalRemoval(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t)
+
+	src, _ := s.Add(ctx, AddInput{Name: "team", BotToken: "shared-token", ChatID: "-100"})
+	dup, err := s.Duplicate(ctx, src.ID)
+	if err != nil {
+		t.Fatalf("Duplicate: %v", err)
+	}
+	if err := s.Remove(ctx, src.ID); err != nil {
+		t.Fatalf("Remove(original): %v", err)
+	}
+	if _, err := s.secrets.Get(ctx, src.TokenRef); err == nil {
+		t.Fatal("original token should be gone after Remove")
+	}
+	tok, err := s.token(ctx, dup.ID)
+	if err != nil {
+		t.Fatalf("copy token after original removal: %v", err)
+	}
+	if tok != "shared-token" {
+		t.Fatalf("copy token = %q, want shared-token", tok)
+	}
+}
+
 func TestDuplicateUnknownReturnsNotFound(t *testing.T) {
 	s := newService(t)
 	if _, err := s.Duplicate(context.Background(), "nope"); !errors.Is(err, tgdomain.ErrNotFound) {

@@ -2,7 +2,7 @@
 /**
  * Telegram settings section — organism. Dense list rows (title — muted
  * metadata — actions) with the secondary/destructive row actions (Set
- * default, Edit, Delete) collapsed into a Reka `DropdownMenu` triggered by a
+ * default, Edit, Duplicate, Delete) collapsed into a Reka `DropdownMenu` triggered by a
  * trailing `⋯` icon-button, keeping only the single standout primary action
  * (Test) inline. Mirrors `modules/providers/components/ProvidersSection.vue`:
  * `components/<Section>.vue` (list) + `components/<Entity>Form.vue`
@@ -49,25 +49,64 @@ function subtitle(target: TelegramTarget): string {
 
 const dialogOpen = ref(false)
 const editingTarget = ref<TelegramTarget | null>(null)
+// Name of the source target when the open edit form belongs to a fresh
+// duplicate — switches the dialog copy to explain the bot token was kept.
+const duplicatedFrom = ref<string | null>(null)
+// The server never copies `isBot` onto a duplicate, so flag it when the
+// source had it set.
+const sourceWasBot = ref(false)
 
 function openCreateDialog() {
   editingTarget.value = null
+  duplicatedFrom.value = null
   dialogOpen.value = true
 }
 
-function openEditDialog(target: TelegramTarget) {
+function openEditDialog(target: TelegramTarget, source: TelegramTarget | null = null) {
   editingTarget.value = target
+  duplicatedFrom.value = source?.name ?? null
+  sourceWasBot.value = source?.isBot ?? false
   dialogOpen.value = true
 }
 
 function handleSaved() {
   dialogOpen.value = false
   editingTarget.value = null
+  duplicatedFrom.value = null
 }
 
 function handleCancel() {
   dialogOpen.value = false
   editingTarget.value = null
+  duplicatedFrom.value = null
+}
+
+const dialogTitle = computed(() => {
+  if (duplicatedFrom.value !== null) return 'Edit duplicated target'
+  return editingTarget.value ? 'Edit Telegram target' : 'Add Telegram target'
+})
+
+const dialogDescription = computed(() => {
+  if (duplicatedFrom.value !== null) {
+    return `Copied from "${duplicatedFrom.value}" with the same bot token, which is kept unless you enter a new one. Change the chat, thread or name${sourceWasBot.value ? ', and re-check "This target is a bot" if needed (it is not copied)' : ''}.`
+  }
+  return editingTarget.value
+    ? "Update this Telegram target's settings."
+    : 'Connect a new Telegram chat to receive notifications.'
+})
+
+const duplicatingId = ref<string | null>(null)
+async function handleDuplicate(target: TelegramTarget) {
+  if (duplicatingId.value !== null) return
+  duplicatingId.value = target.id
+  try {
+    const copy = await store.duplicateTarget(target.id)
+    openEditDialog(copy, target)
+  } catch {
+    // no-op — the store already toasted the error
+  } finally {
+    duplicatingId.value = null
+  }
 }
 
 // Briefly highlighted after a row becomes the default, so the sort-to-top
@@ -233,6 +272,13 @@ async function handleTest(target: TelegramTarget) {
                 >
                   Edit
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  :disabled="duplicatingId !== null"
+                  class="flex min-h-8 cursor-pointer items-center rounded-sm px-2 text-sm text-text outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-bg-hover"
+                  @select="handleDuplicate(target)"
+                >
+                  {{ duplicatingId === target.id ? 'Duplicating…' : 'Duplicate' }}
+                </DropdownMenuItem>
                 <DropdownMenuSeparator class="my-1 h-px bg-line-subtle" />
                 <ConfirmDialog
                   :title='`Delete "${target.name}"?`'
@@ -264,16 +310,8 @@ async function handleTest(target: TelegramTarget) {
         <DialogContent
           class="fixed left-1/2 top-1/2 z-30 max-h-[85svh] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-line bg-bg-panel-raised p-5 shadow-token-lg focus:outline-none"
         >
-          <DialogTitle class="text-md font-semibold">
-            {{ editingTarget ? 'Edit Telegram target' : 'Add Telegram target' }}
-          </DialogTitle>
-          <DialogDescription class="mt-1 text-sm text-text-muted">
-            {{
-              editingTarget
-                ? "Update this Telegram target's settings."
-                : 'Connect a new Telegram chat to receive notifications.'
-            }}
-          </DialogDescription>
+          <DialogTitle class="text-md font-semibold">{{ dialogTitle }}</DialogTitle>
+          <DialogDescription class="mt-1 text-sm text-text-muted">{{ dialogDescription }}</DialogDescription>
           <TelegramForm
             :key="editingTarget?.id ?? 'create'"
             class="mt-4"
