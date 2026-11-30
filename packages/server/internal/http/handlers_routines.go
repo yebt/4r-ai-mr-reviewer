@@ -62,6 +62,9 @@ func (s *Server) createReleaseRoutine(w http.ResponseWriter, r *http.Request) {
 		// defaults: RemoveSourceBranch=false, MergeWhenPipelineSucceeds=true.
 		RemoveSourceBranch        *bool `json:"removeSourceBranch"`
 		MergeWhenPipelineSucceeds *bool `json:"mergeWhenPipelineSucceeds"`
+		// SkipCi (optional, default false) makes the merge commit carry
+		// "[skip ci]" so GitLab skips the target-branch and tag pipelines.
+		SkipCi bool `json:"skipCi"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err, http.StatusBadRequest)
@@ -74,6 +77,7 @@ func (s *Server) createReleaseRoutine(w http.ResponseWriter, r *http.Request) {
 		Emojis:                    in.Emojis,
 		RemoveSourceBranch:        in.RemoveSourceBranch,
 		MergeWhenPipelineSucceeds: in.MergeWhenPipelineSucceeds,
+		SkipCi:                    in.SkipCi,
 	})
 	if err != nil {
 		if errors.Is(err, routine.ErrDuplicateRun) {
@@ -103,6 +107,9 @@ func (s *Server) createMainReleaseRoutine(w http.ResponseWriter, r *http.Request
 		// MWPS merge).
 		RemoveSourceBranch        *bool `json:"removeSourceBranch"`
 		MergeWhenPipelineSucceeds *bool `json:"mergeWhenPipelineSucceeds"`
+		// SkipCi (optional, default false) makes the merge commit carry
+		// "[skip ci]" so GitLab skips the target-branch and tag pipelines.
+		SkipCi bool `json:"skipCi"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, err, http.StatusBadRequest)
@@ -125,6 +132,7 @@ func (s *Server) createMainReleaseRoutine(w http.ResponseWriter, r *http.Request
 		Emojis:                    in.Emojis,
 		RemoveSourceBranch:        removeSourceBranch,
 		MergeWhenPipelineSucceeds: mergeWhenPipelineSucceeds,
+		SkipCi:                    in.SkipCi,
 	})
 	if err != nil {
 		if errors.Is(err, routine.ErrDuplicateRun) {
@@ -477,6 +485,9 @@ type routineRunResp struct {
 	Flow         string `json:"flow,omitempty"`
 	SourceBranch string `json:"sourceBranch,omitempty"`
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// SkipCi reports whether a release run was created with "Skip CI" (omitted
+	// when false or for non-release runs).
+	SkipCi bool `json:"skipCi,omitempty"`
 }
 
 // releaseParamsView is the subset of a release run's persisted params the run
@@ -486,6 +497,7 @@ type releaseParamsView struct {
 	Flow         string `json:"flow"`
 	SourceBranch string `json:"sourceBranch"`
 	TargetBranch string `json:"targetBranch"`
+	SkipCi       bool   `json:"skipCi"`
 }
 
 func toRun(run routine.Run) routineRunResp {
@@ -521,6 +533,7 @@ func toRun(run routine.Run) routineRunResp {
 			resp.Flow = pv.Flow
 			resp.SourceBranch = pv.SourceBranch
 			resp.TargetBranch = pv.TargetBranch
+			resp.SkipCi = pv.SkipCi
 		}
 	}
 	return resp

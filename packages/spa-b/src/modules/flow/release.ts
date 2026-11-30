@@ -106,6 +106,9 @@ export interface ReleaseFormState {
   emojis: string[]
   removeSourceBranch: boolean
   mergeWhenPipelineSucceeds: boolean
+  /** Both flows — adds `[skip ci]` to the merge commit so GitLab skips the
+   * target-branch and release-tag pipelines. Off by default. */
+  skipCi: boolean
 }
 
 /**
@@ -131,6 +134,7 @@ export function defaultReleaseFormState(flow: ReleaseFlow): ReleaseFormState {
     emojis: [...DEFAULT_EMOJIS],
     removeSourceBranch: false,
     mergeWhenPipelineSucceeds: defaultMergeWhenPipelineSucceeds(flow),
+    skipCi: false,
   }
 }
 
@@ -165,6 +169,7 @@ export function buildDevReleasePayload(form: ReleaseFormState, mrIid: number): C
     ...(form.emojis.length > 0 ? { emojis: form.emojis } : {}),
     removeSourceBranch: form.removeSourceBranch,
     mergeWhenPipelineSucceeds: form.mergeWhenPipelineSucceeds,
+    skipCi: form.skipCi,
   }
 }
 
@@ -182,6 +187,7 @@ export function buildMainReleasePayload(form: ReleaseFormState): CreateMainRelea
     ...(form.emojis.length > 0 ? { emojis: form.emojis } : {}),
     removeSourceBranch: false,
     mergeWhenPipelineSucceeds: form.mergeWhenPipelineSucceeds,
+    skipCi: form.skipCi,
   }
 }
 

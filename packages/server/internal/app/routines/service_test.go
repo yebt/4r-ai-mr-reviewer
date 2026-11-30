@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -899,9 +900,12 @@ type fakeReleaseState struct {
 	lastTagName    string
 	lastCreateRef  string
 	lastMergeSHA   string
-	lastMRTitle    string
-	lastMRSource   string
-	lastMRTarget   string
+	// lastMergeForm is the form body of the last merge call, so tests can assert
+	// which optional fields (merge/squash commit messages) were sent at all.
+	lastMergeForm url.Values
+	lastMRTitle   string
+	lastMRSource  string
+	lastMRTarget  string
 }
 
 // newFakeReleaseGitLab serves the endpoints a release run exercises: MR fetch,
@@ -923,6 +927,8 @@ func newFakeReleaseGitLab(t *testing.T, st *fakeReleaseState) *httptest.Server {
 		case strings.HasSuffix(r.URL.Path, "/merge") && r.Method == http.MethodPut:
 			st.mergeCount++
 			st.lastMergeSHA = r.FormValue("sha")
+			_ = r.ParseForm()
+			st.lastMergeForm = r.PostForm
 			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 7, "state": "merged"})
 		case strings.HasSuffix(r.URL.Path, "/pipelines") && r.Method == http.MethodGet:
 			out := st.pipelines
@@ -1006,7 +1012,7 @@ func newFakeReleaseGitLab(t *testing.T, st *fakeReleaseState) *httptest.Server {
 				"source_branch": "feature", "target_branch": st.targetBranch,
 				"has_conflicts": st.hasConflicts, "merge_status": st.mergeStatus,
 				"merge_commit_sha": st.mergeCommitSHA, "squash_commit_sha": st.squashCommitSHA,
-				"sha": st.sha,
+				"sha": st.sha, "references": map[string]any{"full": "g/p!7"},
 			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -1137,6 +1143,13 @@ func TestReleaseConfirmMergeMergesPollsAndTags(t *testing.T) {
 	}
 	if done1State.HeadSHA == "" || st.lastMergeSHA != done1State.HeadSHA {
 		t.Errorf("merge sha = %q, want the verified head %q (non-empty)", st.lastMergeSHA, done1State.HeadSHA)
+	}
+	// Without skipCi the merge request is byte-identical to before: no commit
+	// message overrides are sent, so GitLab uses its own defaults.
+	for _, key := range []string{"merge_commit_message", "squash_commit_message"} {
+		if _, ok := st.lastMergeForm[key]; ok {
+			t.Errorf("%s sent without skipCi: %q", key, st.lastMergeForm.Get(key))
+		}
 	}
 	if st.createTagCount != 1 || st.lastTagName != "1.3.1-dev" {
 		t.Errorf("tag = %q (count %d), want 1.3.1-dev", st.lastTagName, st.createTagCount)

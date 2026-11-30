@@ -37,6 +37,14 @@ type MergeRequest struct {
 	HasConflicts        bool   `json:"has_conflicts"`
 	MergeStatus         string `json:"merge_status"`
 	DetailedMergeStatus string `json:"detailed_merge_status"`
+	// References carries GitLab's textual references to the MR; Full is the
+	// project-qualified form ("group/project!7") used in default merge messages.
+	References MergeRequestReferences `json:"references"`
+}
+
+// MergeRequestReferences are GitLab's textual references to a merge request.
+type MergeRequestReferences struct {
+	Full string `json:"full"`
 }
 
 // Author is the MR author.
