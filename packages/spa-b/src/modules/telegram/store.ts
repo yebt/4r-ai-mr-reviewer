@@ -139,6 +139,27 @@ export const useTelegramStore = defineStore('telegram', () => {
     },
   })
 
+  // Duplicate is server-side only (the bot token is write-only, so the
+  // client cannot copy it): no optimistic row — the returned copy is
+  // appended on success, then the list is reconciled. Unlike create/update
+  // there is no open form to surface a failure inline, so errors toast.
+  const duplicateMutation = useMutation({
+    mutation: (id: string) => telegramApi.duplicateTelegramTarget(id),
+    onSuccess(copy) {
+      const current = resource.queryCache.getQueryData<TelegramTarget[]>(TELEGRAM_QUERY_KEY) ?? []
+      if (!current.some((target) => target.id === copy.id)) {
+        resource.queryCache.setQueryData<TelegramTarget[]>(TELEGRAM_QUERY_KEY, [...current, copy])
+      }
+      resource.toast.success('Telegram target duplicated')
+    },
+    onError(err) {
+      resource.toast.error(resolveErrorMessage(err, 'Failed to duplicate Telegram target'))
+    },
+    onSettled() {
+      resource.queryCache.invalidateQueries({ key: TELEGRAM_QUERY_KEY })
+    },
+  })
+
   /** Delegates to the API — resolves (void) on success, rejects if the target is unreachable or delivery fails. */
   function testTarget(id: string): Promise<void> {
     return telegramApi.testTelegramTarget(id)
@@ -164,6 +185,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     isRemoving: resource.isRemoving,
     setDefaultTarget: setDefaultMutation.mutateAsync,
     isSettingDefault: setDefaultMutation.isLoading,
+    duplicateTarget: duplicateMutation.mutateAsync,
+    isDuplicating: duplicateMutation.isLoading,
     testTarget,
   }
 })

@@ -743,3 +743,59 @@ func TestCancelUnknownRoutineOverHTTP(t *testing.T) {
 		t.Fatalf("cancel unknown status = %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestCreateReleaseSkipCiOverHTTP(t *testing.T) {
+	srv := newTestServer(t)
+	gl := fakeReleaseMRGitLab(t)
+
+	acctResp := postJSON(t, srv.URL+"/accounts", map[string]any{"name": "a", "baseUrl": gl.URL, "token": "t"})
+	var acct struct{ ID string }
+	decodeBody(t, acctResp, &acct)
+	repoResp := postJSON(t, srv.URL+"/repos", map[string]any{"name": "web", "url": "https://gitlab.test/g/p", "accountId": acct.ID})
+	var repoObj struct{ ID string }
+	decodeBody(t, repoResp, &repoObj)
+
+	resp := postJSON(t, srv.URL+"/repos/"+repoObj.ID+"/routines/release", map[string]any{"mrIid": 7, "skipCi": true})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create release status = %d, want 201", resp.StatusCode)
+	}
+	var run struct {
+		SkipCi bool `json:"skipCi"`
+	}
+	decodeBody(t, resp, &run)
+	if !run.SkipCi {
+		t.Errorf("skipCi = false, want true (parsed and persisted)")
+	}
+}
+
+func TestCreateMainReleaseSkipCiOverHTTP(t *testing.T) {
+	srv := newTestServer(t)
+	repoID := newRepoForRoutine(t, srv)
+
+	resp := postJSON(t, srv.URL+"/repos/"+repoID+"/routines/release-main", map[string]any{"skipCi": true})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create main release status = %d, want 201", resp.StatusCode)
+	}
+	var run struct {
+		SkipCi bool `json:"skipCi"`
+	}
+	decodeBody(t, resp, &run)
+	if !run.SkipCi {
+		t.Errorf("skipCi = false, want true (parsed and persisted)")
+	}
+}
+
+func TestCreateMainReleaseDefaultsSkipCiFalseOverHTTP(t *testing.T) {
+	srv := newTestServer(t)
+	repoID := newRepoForRoutine(t, srv)
+
+	resp := postJSON(t, srv.URL+"/repos/"+repoID+"/routines/release-main", map[string]any{})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create main release status = %d, want 201", resp.StatusCode)
+	}
+	var run map[string]any
+	decodeBody(t, resp, &run)
+	if _, ok := run["skipCi"]; ok {
+		t.Errorf("skipCi present (%v) on a default release; want omitted", run["skipCi"])
+	}
+}

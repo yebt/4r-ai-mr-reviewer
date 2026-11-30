@@ -63,7 +63,8 @@ export type Bump = 'major' | 'minor' | 'patch'
  * is on (tagged without `-dev`); any other target is a 400. `bump` defaults
  * to `minor`; `emojis` defaults to `["thumbsup","seedling"]` when omitted/
  * empty; `removeSourceBranch` defaults to `false`, `mergeWhenPipelineSucceeds`
- * to `true` when omitted.
+ * to `true` when omitted. `skipCi` (default `false`) adds `[skip ci]` to the
+ * merge commit so GitLab skips the target-branch and tag pipelines.
  */
 export interface CreateReleaseInput {
   mrIid: number
@@ -71,6 +72,7 @@ export interface CreateReleaseInput {
   emojis?: string[]
   removeSourceBranch?: boolean
   mergeWhenPipelineSucceeds?: boolean
+  skipCi?: boolean
 }
 
 /**
@@ -80,7 +82,7 @@ export interface CreateReleaseInput {
  * default to `development`/`main` server-side when omitted/blank; the two
  * must differ, or the request is a 400). `removeSourceBranch` and
  * `mergeWhenPipelineSucceeds` both default to `false` when omitted (unlike
- * the dev flow's MWPS default).
+ * the dev flow's MWPS default). `skipCi` behaves as in the dev flow.
  */
 export interface CreateMainReleaseInput {
   bump?: Bump
@@ -90,6 +92,7 @@ export interface CreateMainReleaseInput {
   emojis?: string[]
   removeSourceBranch?: boolean
   mergeWhenPipelineSucceeds?: boolean
+  skipCi?: boolean
 }
 
 /**

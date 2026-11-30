@@ -26,6 +26,7 @@ function makeForm(overrides: Partial<ReleaseFormState> = {}): ReleaseFormState {
     emojis: ['thumbsup', 'seedling'],
     removeSourceBranch: false,
     mergeWhenPipelineSucceeds: true,
+    skipCi: false,
     ...overrides,
   }
 }
@@ -50,11 +51,17 @@ describe('defaultReleaseFormState', () => {
       emojis: ['thumbsup', 'seedling'],
       removeSourceBranch: false,
       mergeWhenPipelineSucceeds: true,
+      skipCi: false,
     })
   })
 
   it('defaults mergeWhenPipelineSucceeds=false for main', () => {
     expect(defaultReleaseFormState('main').mergeWhenPipelineSucceeds).toBe(false)
+  })
+
+  it('defaults skipCi=false for both flows', () => {
+    expect(defaultReleaseFormState('dev').skipCi).toBe(false)
+    expect(defaultReleaseFormState('main').skipCi).toBe(false)
   })
 
   it('returns a fresh emojis array each call (no shared mutable default)', () => {
@@ -179,6 +186,7 @@ describe('buildDevReleasePayload', () => {
       emojis: ['thumbsup'],
       removeSourceBranch: false,
       mergeWhenPipelineSucceeds: true,
+      skipCi: false,
     })
   })
 
@@ -189,8 +197,13 @@ describe('buildDevReleasePayload', () => {
       bump: 'minor',
       removeSourceBranch: false,
       mergeWhenPipelineSucceeds: true,
+      skipCi: false,
     })
     expect(payload).not.toHaveProperty('emojis')
+  })
+
+  it('sends skipCi=true when the Skip CI option is on', () => {
+    expect(buildDevReleasePayload(makeForm({ skipCi: true }), 42).skipCi).toBe(true)
   })
 })
 
@@ -207,7 +220,12 @@ describe('buildMainReleasePayload', () => {
       emojis: ['thumbsup', 'seedling'],
       removeSourceBranch: false,
       mergeWhenPipelineSucceeds: true,
+      skipCi: false,
     })
+  })
+
+  it('sends skipCi=true when the Skip CI option is on', () => {
+    expect(buildMainReleasePayload(makeForm({ skipCi: true })).skipCi).toBe(true)
   })
 
   it('omits emojis when the selection is empty', () => {

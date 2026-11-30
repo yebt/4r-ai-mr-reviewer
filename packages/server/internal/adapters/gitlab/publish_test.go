@@ -263,3 +263,49 @@ func TestDoFormEmptyBodyWithOutIsSuccess(t *testing.T) {
 		t.Fatalf("201 with empty body should decode as success, got %v", err)
 	}
 }
+
+func TestMergeMergeRequestOmitsMessagesByDefault(t *testing.T) {
+	var form url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		form = r.Form
+		_, _ = w.Write([]byte(`{"iid":7,"state":"merged"}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "tok")
+	if _, err := c.MergeMergeRequest(context.Background(), "g/p", 7, MergeOptions{SHA: "abc"}); err != nil {
+		t.Fatalf("MergeMergeRequest: %v", err)
+	}
+	if _, ok := form["merge_commit_message"]; ok {
+		t.Errorf("merge_commit_message sent without being set: %q", form.Get("merge_commit_message"))
+	}
+	if _, ok := form["squash_commit_message"]; ok {
+		t.Errorf("squash_commit_message sent without being set: %q", form.Get("squash_commit_message"))
+	}
+	if form.Get("sha") != "abc" {
+		t.Errorf("sha = %q, want abc", form.Get("sha"))
+	}
+}
+
+func TestMergeMergeRequestSendsMessagesWhenSet(t *testing.T) {
+	var form url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		form = r.Form
+		_, _ = w.Write([]byte(`{"iid":7,"state":"merged"}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "tok")
+	opts := MergeOptions{MergeCommitMessage: "merge msg [skip ci]", SquashCommitMessage: "squash msg [skip ci]"}
+	if _, err := c.MergeMergeRequest(context.Background(), "g/p", 7, opts); err != nil {
+		t.Fatalf("MergeMergeRequest: %v", err)
+	}
+	if got := form.Get("merge_commit_message"); got != "merge msg [skip ci]" {
+		t.Errorf("merge_commit_message = %q", got)
+	}
+	if got := form.Get("squash_commit_message"); got != "squash msg [skip ci]" {
+		t.Errorf("squash_commit_message = %q", got)
+	}
+}

@@ -201,6 +201,11 @@ type MergeOptions struct {
 	MergeWhenPipelineSucceeds bool
 	RemoveSourceBranch        bool
 	SHA                       string // if set, GitLab merges only when the MR head still matches
+	// MergeCommitMessage / SquashCommitMessage override GitLab's default commit
+	// messages. Each is sent only when non-empty, so a zero MergeOptions keeps the
+	// request identical to GitLab's defaults.
+	MergeCommitMessage  string
+	SquashCommitMessage string
 }
 
 // MergeMergeRequest merges a merge request and returns the resulting MR.
@@ -213,6 +218,12 @@ func (c *Client) MergeMergeRequest(ctx context.Context, projectID string, iid in
 	}
 	if opts.SHA != "" {
 		form.Set("sha", opts.SHA)
+	}
+	if opts.MergeCommitMessage != "" {
+		form.Set("merge_commit_message", opts.MergeCommitMessage)
+	}
+	if opts.SquashCommitMessage != "" {
+		form.Set("squash_commit_message", opts.SquashCommitMessage)
 	}
 	var mr MergeRequest
 	if err := c.doForm(ctx, http.MethodPut, path, form, &mr); err != nil {

@@ -439,6 +439,16 @@ async function handleSubmit() {
               <span class="mt-0.5 block text-xs text-text-muted">{{ mergeWhenPipelineSucceedsHint }}</span>
             </span>
           </label>
+          <label class="flex cursor-pointer items-start gap-2 text-sm">
+            <Checkbox v-model="form.skipCi" class="mt-0.5" />
+            <span>
+              <span class="text-text">Skip CI pipelines</span>
+              <span class="mt-0.5 block text-xs text-text-muted">
+                Adds [skip ci] to the merge commit, so GitLab skips the pipeline on the target branch and on the
+                release tag. Has no effect with fast-forward merges.
+              </span>
+            </span>
+          </label>
 
           <Alert status="info">
             <template v-if="flow === 'dev' && mergeRequest">

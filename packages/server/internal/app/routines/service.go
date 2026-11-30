@@ -186,6 +186,11 @@ type releaseParams struct {
 	// pipeline goes green rather than requiring it green up front. It DEFAULTS TO
 	// true.
 	MergeWhenPipelineSucceeds bool `json:"mergeWhenPipelineSucceeds"`
+	// SkipCi, when true, makes the merge commit carry "[skip ci]" (GitLab then
+	// skips the target-branch pipeline and the tag pipeline on that commit) and
+	// lets the verify / wait_pipeline gates accept a "skipped" pipeline. It
+	// DEFAULTS TO false; runs persisted before the field existed decode as false.
+	SkipCi bool `json:"skipCi,omitempty"`
 }
 
 // releaseState is the mutable accumulator persisted in a release run's Run.State.
@@ -529,6 +534,8 @@ type ReleaseInput struct {
 	Emojis                    []string
 	RemoveSourceBranch        *bool
 	MergeWhenPipelineSucceeds *bool
+	// SkipCi makes the merge commit carry "[skip ci]"; see releaseParams.SkipCi.
+	SkipCi bool
 }
 
 // CreateRelease validates the repo and MR, applies defaults, and records a
@@ -611,6 +618,7 @@ func (s *Service) CreateRelease(ctx context.Context, in ReleaseInput) (routine.R
 		Emojis:                    emojis,
 		RemoveSourceBranch:        removeSourceBranch,
 		MergeWhenPipelineSucceeds: mergeWhenPipelineSucceeds,
+		SkipCi:                    in.SkipCi,
 	})
 	if err != nil {
 		return routine.Run{}, err
@@ -660,6 +668,8 @@ type MainReleaseInput struct {
 	Emojis                    []string
 	RemoveSourceBranch        bool
 	MergeWhenPipelineSucceeds bool
+	// SkipCi makes the merge commit carry "[skip ci]"; see releaseParams.SkipCi.
+	SkipCi bool
 }
 
 // CreateMainRelease validates the repo, applies defaults, and records a pending
@@ -739,6 +749,7 @@ func (s *Service) CreateMainRelease(ctx context.Context, in MainReleaseInput) (r
 		Emojis:                    emojis,
 		RemoveSourceBranch:        in.RemoveSourceBranch,
 		MergeWhenPipelineSucceeds: in.MergeWhenPipelineSucceeds,
+		SkipCi:                    in.SkipCi,
 	})
 	if err != nil {
 		return routine.Run{}, err
@@ -1653,16 +1664,17 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 		if err != nil {
 			return "", fmt.Errorf("list merge request pipelines: %w", err)
 		}
+		verified := "verified"
 		if latest, ok := latestPipeline(pipelines); ok {
-			switch latest.Status {
-			case "success":
+			switch {
+			case latest.Status == "success":
 				// green — proceed
-			case "running", "pending", "created", "preparing", "scheduled", "waiting_for_resource", "manual":
-				return "", fmt.Errorf("pipeline not finished (status %q); resume when green", latest.Status)
-			case "failed", "canceled", "skipped":
-				return "", fmt.Errorf("pipeline failed (status %q); fix it and resume", latest.Status)
+			case latest.Status == "skipped" && params.SkipCi:
+				// The user asked to skip CI for this release, so a skipped pipeline
+				// is the expected outcome rather than a failure.
+				verified = "verified (pipeline skipped)"
 			default:
-				return "", fmt.Errorf("pipeline not finished (status %q); resume when green", latest.Status)
+				return "", releasePipelineGateErr(latest.Status)
 			}
 		}
 		// Pin the verified head so the merge step can reject a merge if the branch
@@ -1671,7 +1683,7 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 		if err := checkpoint(state); err != nil {
 			return "", fmt.Errorf("checkpoint verified head: %w", err)
 		}
-		return "verified", nil
+		return verified, nil
 
 	case stepReact:
 		for _, emoji := range params.Emojis {
@@ -1735,7 +1747,7 @@ func (s *Service) runReleaseStep(ctx context.Context, gl *gitlab.Client, project
 		return s.runCreateMRStep(ctx, gl, projectID, params, state, checkpoint)
 
 	case stepWaitPipeline:
-		return s.runWaitPipelineStep(ctx, gl, projectID, mrIID, state, checkpoint)
+		return s.runWaitPipelineStep(ctx, gl, projectID, mrIID, params.SkipCi, state, checkpoint)
 
 	case stepConfirm:
 		// Interactive gate: pause until Confirm records a decision.
@@ -1840,11 +1852,18 @@ func (s *Service) runMergeStep(ctx context.Context, gl *gitlab.Client, projectID
 			// Pin the head captured at verify (state.HeadSHA): GitLab rejects the
 			// merge if the branch head moved since (a stale-head 409), which blocks
 			// the run with a clear "changed since verification; re-run" message.
-			if _, err := gl.MergeMergeRequest(ctx, projectID, mrIID, gitlab.MergeOptions{
+			opts := gitlab.MergeOptions{
 				MergeWhenPipelineSucceeds: params.MergeWhenPipelineSucceeds,
 				RemoveSourceBranch:        params.RemoveSourceBranch,
 				SHA:                       state.HeadSHA,
-			}); err != nil {
+			}
+			if params.SkipCi {
+				// "[skip ci]" in the merge (or squash) commit message makes GitLab
+				// skip the target-branch pipeline and the tag pipeline on it.
+				opts.MergeCommitMessage, opts.SquashCommitMessage = skipCiMergeMessages(
+					mr.SourceBranch, mr.TargetBranch, mr.Title, mr.References.Full, mrIID)
+			}
+			if _, err := gl.MergeMergeRequest(ctx, projectID, mrIID, opts); err != nil {
 				return "", fmt.Errorf("merge merge request (MR changed since verification; re-run if the branch head moved): %w", err)
 			}
 		}
@@ -1888,6 +1907,19 @@ func (s *Service) runMergeStep(ctx context.Context, gl *gitlab.Client, projectID
 		case <-time.After(s.mergePollInterval):
 		}
 	}
+}
+
+// skipCiMergeMessages builds GitLab-like default merge and squash commit
+// messages that carry "[skip ci]". The merge message mirrors GitLab's default
+// ("Merge branch 'src' into 'tgt'", the MR title, "See merge request <ref>");
+// ref falls back to "!<iid>" when GitLab exposed no full reference.
+func skipCiMergeMessages(source, target, title, ref string, iid int) (merge, squash string) {
+	if ref == "" {
+		ref = fmt.Sprintf("!%d", iid)
+	}
+	merge = fmt.Sprintf("Merge branch '%s' into '%s'\n\n%s\n\n[skip ci]\n\nSee merge request %s", source, target, title, ref)
+	squash = title + "\n\n[skip ci]"
+	return merge, squash
 }
 
 // runComputeTagMain computes the next MAIN release version. Its base is the
@@ -2030,7 +2062,8 @@ func (s *Service) runCreateMRStep(ctx context.Context, gl *gitlab.Client, projec
 }
 
 // runWaitPipelineStep re-fetches the created MR and blocks on conflicts, then
-// polls the latest pipeline until it succeeds. A failed/canceled pipeline blocks
+// polls the latest pipeline until it succeeds. A "skipped" pipeline counts as
+// success only when skipCi is set for the run. A failed/canceled pipeline blocks
 // (an expected pause: fix and resume); no pipeline at all is treated as OK. It is
 // bounded by s.mergeWaitTimeout and honors ctx; on timeout it blocks so a resume
 // keeps waiting.
@@ -2039,7 +2072,7 @@ func (s *Service) runCreateMRStep(ctx context.Context, gl *gitlab.Client, projec
 // right before returning success it records state.HeadSHA = mr.SHA (the MR's
 // current diff head) so the merge step's SHA pin rejects a merge if development
 // moved after the pipeline went green (the confirm gate can sit indefinitely).
-func (s *Service) runWaitPipelineStep(ctx context.Context, gl *gitlab.Client, projectID string, mrIID int, state *releaseState, checkpoint func(*releaseState) error) (string, error) {
+func (s *Service) runWaitPipelineStep(ctx context.Context, gl *gitlab.Client, projectID string, mrIID int, skipCi bool, state *releaseState, checkpoint func(*releaseState) error) (string, error) {
 	mr, err := gl.GetMergeRequest(ctx, projectID, mrIID)
 	if err != nil {
 		return "", fmt.Errorf("get merge request: %w", err)
@@ -2072,7 +2105,17 @@ func (s *Service) runWaitPipelineStep(ctx context.Context, gl *gitlab.Client, pr
 				return "", fmt.Errorf("checkpoint verified head: %w", err)
 			}
 			return "pipeline succeeded", nil
-		case "failed", "canceled", "skipped":
+		case "skipped":
+			if skipCi {
+				// Skip CI was requested for this release: a skipped pipeline is
+				// the expected outcome, not a failure.
+				if err := pinHead(); err != nil {
+					return "", fmt.Errorf("checkpoint verified head: %w", err)
+				}
+				return "pipeline skipped; proceeding", nil
+			}
+			return "", fmt.Errorf("pipeline failed (status %q); fix it and resume", latest.Status)
+		case "failed", "canceled":
 			return "", fmt.Errorf("pipeline failed (status %q); fix it and resume", latest.Status)
 		}
 		if time.Now().After(deadline) {
@@ -2083,6 +2126,18 @@ func (s *Service) runWaitPipelineStep(ctx context.Context, gl *gitlab.Client, pr
 			return "", ctx.Err()
 		case <-time.After(s.mergePollInterval):
 		}
+	}
+}
+
+// releasePipelineGateErr is the verify step's error for a latest pipeline that
+// is not green: unfinished statuses ask to resume when green, terminal failures
+// ask to fix and resume.
+func releasePipelineGateErr(status string) error {
+	switch status {
+	case "failed", "canceled", "skipped":
+		return fmt.Errorf("pipeline failed (status %q); fix it and resume", status)
+	default:
+		return fmt.Errorf("pipeline not finished (status %q); resume when green", status)
 	}
 }
 
