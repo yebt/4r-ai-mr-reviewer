@@ -59,7 +59,8 @@ export type Bump = 'major' | 'minor' | 'patch'
 /**
  * `POST /repos/{id}/routines/release` body (dev flow — `createReleaseRoutine`
  * / `CreateRelease`). `mrIid` must target an existing MR whose target branch
- * is `development` server-side (any other target is a 400). `bump` defaults
+ * is `development` server-side, or `main` when the repo's `allowMainRelease`
+ * is on (tagged without `-dev`); any other target is a 400. `bump` defaults
  * to `minor`; `emojis` defaults to `["thumbsup","seedling"]` when omitted/
  * empty; `removeSourceBranch` defaults to `false`, `mergeWhenPipelineSucceeds`
  * to `true` when omitted.

@@ -67,6 +67,7 @@ function makeRepo(overrides: Partial<Repo> = {}): Repo {
     webhookRequireConfirmation: false,
     webhookSecret: '',
     webhookPath: '',
+    allowMainRelease: false,
     createdAt: '2024-01-01T00:00:00.000Z',
     ...overrides,
   }

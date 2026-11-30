@@ -109,7 +109,8 @@ export function deleteRoutine(id: string): Promise<void> {
 /**
  * `POST /repos/{id}/routines/release` — dev-flow release for an existing MR
  * (`ReleaseDialog.vue` with `flow="dev"`). 400 for an invalid bump/MR id or a
- * non-`development` target; 409 (`ErrDuplicateRun`) when the MR already has
+ * non-`development` target (a `main` target is allowed only when the repo's
+ * `allowMainRelease` is on); 409 (`ErrDuplicateRun`) when the MR already has
  * an active release run.
  */
 export function createRelease(repoId: string, input: CreateReleaseInput): Promise<RoutineRun> {

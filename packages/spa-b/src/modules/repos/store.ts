@@ -8,7 +8,7 @@ import {
   withPatchedItem,
 } from '@shared/data/createCrudResource'
 import * as reposApi from './api'
-import type { AssignRepoPayload, CreateRepoPayload, Repo, SetWebhookPayload } from './types'
+import type { AssignRepoPayload, CreateRepoPayload, Repo, SetFlowSettingsPayload, SetWebhookPayload } from './types'
 
 export const REPOS_QUERY_KEY = ['repos'] as const
 
@@ -56,6 +56,7 @@ export function makeOptimisticRepo(payload: CreateRepoPayload): Repo {
     webhookRequireConfirmation: false,
     webhookSecret: '',
     webhookPath: '',
+    allowMainRelease: false,
     createdAt: new Date().toISOString(),
   }
 }
@@ -71,7 +72,7 @@ export { resolveErrorMessage }
  * and reconcile with the server in `onSettled` via `invalidateQueries`,
  * exactly like providers/accounts/profiles.
  *
- * `setWebhook`/`rotateWebhookSecret` are repo-specific extras layered on top
+ * `setWebhook`/`rotateWebhookSecret`/`setFlowSettings` are repo-specific extras layered on top
  * of the factory: unlike assign, their result (in particular a freshly
  * rotated `webhookSecret`) can't be guessed client-side, so they skip the
  * optimistic `onMutate` patch and instead patch the cache row directly from
@@ -113,6 +114,26 @@ export const useReposStore = defineStore('repos', () => {
 
   function setWebhook(id: string, payload: SetWebhookPayload) {
     return setWebhookMutation.mutateAsync({ id, payload })
+  }
+
+  const setFlowSettingsMutation = useMutation({
+    mutation: (vars: { id: string; payload: SetFlowSettingsPayload }) =>
+      reposApi.setRepoFlowSettings(vars.id, vars.payload),
+    onSuccess(updated) {
+      const current = resource.queryCache.getQueryData<Repo[]>(REPOS_QUERY_KEY) ?? []
+      resource.queryCache.setQueryData<Repo[]>(
+        REPOS_QUERY_KEY,
+        withPatchedRepo(current, updated.id, updated),
+      )
+      resource.toast.success('Flow settings updated')
+    },
+    onError(err) {
+      resource.toast.error(resolveErrorMessage(err, 'Failed to update flow settings'))
+    },
+  })
+
+  function setFlowSettings(id: string, payload: SetFlowSettingsPayload) {
+    return setFlowSettingsMutation.mutateAsync({ id, payload })
   }
 
   const rotateWebhookSecretMutation = useMutation({
@@ -157,5 +178,7 @@ export const useReposStore = defineStore('repos', () => {
     isSettingWebhook: setWebhookMutation.isLoading,
     rotateWebhookSecret,
     isRotatingWebhookSecret: rotateWebhookSecretMutation.isLoading,
+    setFlowSettings,
+    isSettingFlowSettings: setFlowSettingsMutation.isLoading,
   }
 })

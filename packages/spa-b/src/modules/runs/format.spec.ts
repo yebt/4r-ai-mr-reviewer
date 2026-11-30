@@ -214,6 +214,12 @@ describe('releaseTag', () => {
     expect(releaseTag(makeRun({ kind: 'release', flow: 'main', state: { nextTag: 'v3.56.1' } }))).toBe('v3.56.1')
   })
 
+  it('keeps the bare version for a dev-flow release into main', () => {
+    expect(
+      releaseTag(makeRun({ kind: 'release', flow: 'development', targetBranch: 'main', state: { nextTag: 'v2.1.0' } })),
+    ).toBe('v2.1.0')
+  })
+
   it('keeps the bare version for approve-and-tag runs', () => {
     expect(releaseTag(makeRun({ kind: 'approve_and_tag', state: { nextTag: 'v2.0.0' } }))).toBe('v2.0.0')
   })
